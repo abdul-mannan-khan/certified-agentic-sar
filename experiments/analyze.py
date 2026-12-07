@@ -170,7 +170,8 @@ def main():
         held = [e for e in pooled if e.get("a3_violation_steps", 0) == 0]
         line, s = safety_block("pooled, A1-A3 all hold (Theorem 4 premise)", held); md.append(line); saf["pooled_a3_held"] = s
         failed = [e for e in pooled if e.get("a3_violation_steps", 0) > 0]
-        line, s = safety_block("pooled, A3 failed", failed); md.append(line); saf["pooled_a3_failed"] = s
+        if failed:
+            line, s = safety_block("pooled, A3 failed", failed); md.append(line); saf["pooled_a3_failed"] = s
     md.append("")
     for name in ("mismatch", "scale"):
         eps = load(f"{R}/{name}/*.jsonl")

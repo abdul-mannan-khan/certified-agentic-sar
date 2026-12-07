@@ -103,3 +103,29 @@ if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):
             f(); print("PASS", name)
+
+
+def test_turn_limited_sets():
+    """Turn-limited sets: at most 45 deg per move, never empty, a stop is offered to a moving UAV only at a dead end,
+    the fallback route's first hop is always a possible move, and every free cell stays reachable."""
+    from sar.reachable import REST, TurnGraph, move_dir, turn_moves, turn_reachable
+    rng = np.random.default_rng(3)
+    n = 12
+    for _ in range(200):
+        blocked = rng.random(n * n) < 0.2
+        g = TurnGraph(n, n, 1.0, blocked)
+        cur = int(rng.choice(np.flatnonzero(~blocked))); h = int(rng.integers(0, 9))
+        A = turn_reachable(cur, h, n, n, 1.0, blocked); Mv = turn_moves(cur, h, n, n, 1.0, blocked)
+        assert A and set(A) <= set(Mv)
+        for a in Mv:
+            k = move_dir(cur, a, n)
+            assert not blocked[a] or a == cur
+            assert k == REST or h == REST or min((k - h) % 8, (h - k) % 8) <= 1
+        if h != REST and cur in A:
+            assert all(a == cur or not any(v != a for v in turn_reachable(a, move_dir(cur, a, n), n, n, 1.0, blocked)) for a in A)
+        dist, hop = g.from_state(cur, h)
+        for t in rng.choice(n * n, 10):
+            if np.isfinite(dist[t]) and t != cur:
+                assert hop(int(t)) in Mv
+        free = reachable_cells(cur, n, n, 1.0, blocked, np.inf)
+        assert all(np.isfinite(dist[c]) for c in free)

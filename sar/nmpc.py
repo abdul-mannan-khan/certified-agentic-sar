@@ -54,14 +54,14 @@ class MPCParams:
     N: int = 25                 # horizon steps
     dt: float = 0.2             # s
     v_max: float = 12.0         # m/s
-    a_max: float = 3.0          # m/s^2
+    a_max: float = 5.0          # m/s^2
     margin: float = 20.0        # m, extra clearance m
     vbar: float = 3.0           # m/s, max NFZ speed (A1)
     v_evade: float = 6.0        # m/s, backup evasion speed (> vbar)
     q_pos: float = 1.0
     q_vel: float = 0.3
     r_acc: float = 0.5
-    max_nfz: int = 6            # NFZs considered per solve (nearest first)
+    max_nfz: int = 6            # constraint slots per solve (zones closest to the plan); every plan is checked against all zones
 
     @property
     def backup_clearance(self) -> float:
@@ -188,7 +188,18 @@ class SafeMPC:
         # nominal trajectory for linearisation: stored plan shifted (+ zeros), else hold
         U_nom = np.vstack([self.plan_u[1:], np.zeros((N, 2))])[:N] if len(self.plan_u) > 1 else np.zeros((N, 2))
         Xn = self._predict(x0, U_nom)[1:]
-        near = sorted(nfzs, key=lambda z: np.hypot(x0[0] - z[0], x0[1] - z[1]) - z[2])[:p.max_nfz]
+        by_now = sorted(nfzs, key=lambda z: np.hypot(x0[0] - z[0], x0[1] - z[1]) - z[2])
+        if len(nfzs) <= p.max_nfz:
+            near = by_now
+        else:
+            # more zones than constraint slots: keep those closest to the predicted plan over the whole
+            # horizon (tightened), not only those closest to the present position
+            Z = np.array([(z[0], z[1], z[2], z[3] if len(z) > 3 else p.vbar) for z in nfzs], float)
+            Pth = np.vstack([x0[:2], Xn[:, :2]])
+            grow = np.r_[0.0, p.dt * np.arange(1, N + 1)]
+            gap = (np.hypot(Pth[:, None, 0] - Z[None, :, 0], Pth[:, None, 1] - Z[None, :, 1])
+                   - Z[None, :, 2] - grow[:, None] * Z[None, :, 3]).min(axis=0)
+            near = [nfzs[k] for k in np.argsort(gap, kind="stable")[:p.max_nfz]]
         data = self.Acon.data
         lo, up = self.l.copy(), self.u.copy()
         for j in range(p.max_nfz):
@@ -220,7 +231,7 @@ class SafeMPC:
             U = res.x[self.n_eq:].reshape(N, 2)
             # accept only if the solution really satisfies the tightened constraints (safety check)
             X = self._predict(x0, U)[1:]
-            ok = self._check(X, near)
+            ok = self._check(X, nfzs)       # against every zone, also those without a constraint slot
         if ok:
             self.plan_u = U
             self.stats["solved"] += 1
@@ -231,14 +242,14 @@ class SafeMPC:
             return self.plan_u[0], dict(mode="stored", plan=None)
         self.plan_u = np.zeros((0, 2))
         self.stats["backup"] += 1
-        return self.backup(x0, near), dict(mode="backup", plan=None)
+        return self.backup(x0, by_now[:p.max_nfz]), dict(mode="backup", plan=None)
 
-    def _check(self, X, near, tol=1e-3):
+    def _check(self, X, zones, tol=1e-3):
         p = self.p
-        for z in near:
-            cx, cy, rad = z[:3]; vb = z[3] if len(z) > 3 else p.vbar
-            d = np.hypot(X[:, 0] - cx, X[:, 1] - cy)
-            need = rad + p.margin + vb * p.dt * np.arange(1, p.N + 1)
+        if len(zones):
+            Z = np.array([(z[0], z[1], z[2], z[3] if len(z) > 3 else p.vbar) for z in zones], float)
+            d = np.hypot(X[:, None, 0] - Z[None, :, 0], X[:, None, 1] - Z[None, :, 1])
+            need = Z[None, :, 2] + p.margin + Z[None, :, 3] * (p.dt * np.arange(1, p.N + 1))[:, None]
             need[-1] += p.backup_clearance
             if np.any(d < need - tol):
                 return False

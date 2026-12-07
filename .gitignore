@@ -15,3 +15,12 @@ cloud/airsim_city/hardstop.pid
 cloud/airsim_city/vast.log
 cloud/launch.out
 cloud/airsim_city/launch.out
+cloud/instance_smooth_*.txt
+cloud/hardstop_smooth_*.pid
+cloud/launch2_*.out
+cloud/extend_ddqn_launch.out
+cloud/hardstop_ddqn460k.pid
+cloud/instance_ddqn460k.txt
+cloud/*.out
+cloud/hardstop_*.pid
+cloud/instance_*.txt

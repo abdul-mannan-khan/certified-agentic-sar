@@ -23,7 +23,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from sar.plants import MixedPlant, ModelPlant, PX4Plant  # noqa: E402
-from sar.sim import Mission, SimConfig, city_config  # noqa: E402
+from sar.sim import Mission, SimConfig, city_config, policy_config  # noqa: E402
 from dataclasses import asdict  # noqa: E402
 
 
@@ -51,6 +51,7 @@ def main():
     else:
         cfg = SimConfig(size=a.size, n_uav=n, t_max=a.t_max, endurance=a.endurance, n_nfz=a.n_nfz,
                         nfz_r=(40.0, 80.0), n_survivor_expected=6.0, base=(25.0, 25.0))
+    cfg = policy_config(cfg, a.policy)
     base = np.array(cfg.base)
     if a.spawns:
         homes = [base + np.array(list(map(float, sp.split(",")))) for sp in a.spawns]

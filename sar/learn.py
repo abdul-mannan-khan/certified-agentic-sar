@@ -27,7 +27,7 @@ from dataclasses import dataclass, asdict
 import numpy as np
 
 from .objective import DetectionModel, EpochObjective, bayes_update
-from .reachable import NFZ, blocked_mask, free_distances, reachable_cells
+from .reachable import NFZ, REST, blocked_mask, free_distances, move_dir, reachable_cells, turn_reachable
 from .sim import SimConfig
 
 
@@ -39,8 +39,9 @@ class TrainEnv:
         self.m = Mission(cfg, seed)                     # reuse prior, truth, NFZ generation
         self.rng = np.random.default_rng(seed + 99)
         self.n = self.m.n
-        self.reach_r = int(math.floor(cfg.v_cruise * cfg.epoch / cfg.cell))
+        self.reach_r = int(math.floor(cfg.reach / cfg.cell))
         self.pos = [self.m.cell_of(x[:2]) for x in self.m.x]
+        self.hdg = [REST] * cfg.n_uav                   # direction of each UAV's last move
         self.t, self.k = 0.0, 0
         self.done = False
         self._new_epoch()
@@ -65,7 +66,10 @@ class TrainEnv:
         d_home = free_distances(base, self.n, self.n, c.cell, self.blocked)
         out = []
         for u in range(c.n_uav):
-            reach = reachable_cells(self.pos[u], self.n, self.n, c.cell, self.blocked, c.v_cruise * c.epoch)
+            if c.turn_limit:
+                reach = turn_reachable(self.pos[u], self.hdg[u], self.n, self.n, c.cell, self.blocked)
+            else:
+                reach = reachable_cells(self.pos[u], self.n, self.n, c.cell, self.blocked, c.reach)
             rem = c.endurance - self.t - c.reserve - c.epoch
             out.append([a for a, d in reach.items() if d_home[a] / c.v_cruise <= rem])
         return out, d_home
@@ -106,6 +110,7 @@ class TrainEnv:
         """Apply action a for the current UAV. Returns (reward, epoch_done)."""
         u = self.live[self.i]; cell = self._act_to_cell(u, a)
         r = self.obj.add(cell)
+        self.hdg[u] = move_dir(self.pos[u], cell, self.n)
         self.pos[u] = cell
         self.i += 1
         if self.i < len(self.live):
@@ -196,7 +201,7 @@ class TrainConfig:
     min_steps: int = 200_000
     max_steps: int = 2_000_000
     tol: float = 0.01
-    window: int = 5
+    window: int = 10
     env_seed0: int = 100_000     # training episodes use seeds >= 100000; held-out eval 900-949; test >= 1000
 
 
@@ -322,7 +327,7 @@ class LearnedProposer:
         import torch
         self.torch, self.cfg, self.w, self.G = torch, cfg, w, G
         self.n = int(round(cfg.size / cfg.cell))
-        self.R = int(math.floor(cfg.v_cruise * cfg.epoch / cfg.cell))
+        self.R = int(math.floor(cfg.reach / cfg.cell))
         obs_dim = 4 * (2 * w + 1) ** 2 + 3 * G * G + 2
         self.q = make_qnet(obs_dim, (2 * self.R + 1) ** 2, w, G)
         self.q.load_state_dict(torch.load(path, map_location="cpu")); self.q.eval()
