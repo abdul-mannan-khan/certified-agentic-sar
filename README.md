@@ -14,6 +14,7 @@ sar/objective.py   detection model, epoch objective F_k, Bayesian update
 sar/reachable.py   moving NFZs, constraint tightening, reachable waypoint sets
 sar/planner.py     greedy / best-of Hungarian / certified DQN gate / upper bound / fallback
 tests/             brute-force checks of every per-epoch guarantee
+experiments/completeness.py   test of the finite-time completeness bound (zones frozen, no return to base)
 ```
 
 ## Quick check

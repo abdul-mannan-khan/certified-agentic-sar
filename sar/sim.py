@@ -69,6 +69,7 @@ class SimConfig:
     gust: float = 0.3             # m/s^2, bounded disturbance
     beta: float = 0.9
     epsilon: float = 0.0005       # tuned on seeds 1-3 only (fallback 1.3 %); evaluation seeds >= 1000
+    stop_when_found: bool = True  # the search ends when every survivor is found (False: completeness test of Theorem 6)
     static_obstacles: tuple = ()  # (x, y, r): e.g. buildings above the flight altitude (speed bound 0)
     mpc: MPCParams = field(default_factory=MPCParams)
 
@@ -421,7 +422,7 @@ class Mission:
                     reach_n += 1; reach_k += int(self.cell_of(self.x[i, :2]) == self.planned.get(i, -1))
                     for _ in self.sense(i):
                         found_times.append(self.t)
-            if t_stop is None and self.found.sum() == self.truth.sum() and self.truth.sum() > 0:
+            if c.stop_when_found and t_stop is None and self.found.sum() == self.truth.sum() and self.truth.sum() > 0:
                 t_stop = self.t                      # every survivor found: the search ends; recalled UAVs finish their return
         t_end = t_stop if t_stop is not None else self.t
         modes = {k: sum(mp.stats[k] for mp in self.mpc) for k in ("solved", "stored", "backup")}
